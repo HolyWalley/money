@@ -113,6 +113,74 @@ describe('parseMbankNotification', () => {
     expect(operations[0].suggestTransfer).toBe(true)
   })
 
+  describe('an incoming transfer', () => {
+    const INCOMING = 'mBank: Przelew przych. z rach. LT08...030725 na rach. 23285113 kwota 8000,21 EUR od Jan Kowalski; Sent from Re...; Dost. 8000,21 EUR'
+
+    it('reads it as income into the account', () => {
+      const { operations, unreadable } = parseMbankNotification(notification([['14:40', INCOMING.replace('Jan Kowalski', 'ANNA NOWAK')]]))
+
+      expect(unreadable).toEqual([])
+      expect(operations[0]).toMatchObject({
+        account: 'mbank:23285113',
+        direction: 'income',
+        amount: 8000.21,
+        currency: 'EUR',
+        counterparty: 'ANNA NOWAK',
+        title: 'Sent from Re...',
+        balanceAfter: 8000.21,
+        suggestTransfer: false,
+      })
+    })
+
+    it('suggests a transfer when the money came from the account holder', () => {
+      const { operations } = parseMbankNotification(notification([['14:40', INCOMING]]))
+
+      expect(operations[0].suggestTransfer).toBe(true)
+    })
+  })
+
+  describe('a retried card payment', () => {
+    const CHARGE = 'mBank: Autoryzacja karty 5575***9678: CLOUDFLARE SAN FRANCISCO. Kwota: 8,20 USD. Dostepne: 12902,08 USD.'
+    const LIDL = 'mBank: Autoryzacja karty 5575***9678: LIDL SIERAKOWSKIEGO WARSZAWA. Kwota: 37,11 PLN. Dostepne: 61,57 PLN.'
+
+    it('keeps only the later charge when the money available did not drop between them', () => {
+      const { operations } = parseMbankNotification(notification([['10:22', CHARGE], ['10:24', CHARGE]]))
+      const [released] = parseMbankNotification(notification([['10:22', CHARGE]])).operations
+
+      expect(operations).toHaveLength(1)
+      expect(operations[0]).toMatchObject({ date: '2026-10-04T08:24:00.000Z', amount: 8.2, currency: 'USD' })
+      expect(operations[0].linkedExternalIds).toEqual([released.externalId])
+    })
+
+    it('looks past operations in another currency', () => {
+      const { operations } = parseMbankNotification(notification([['10:22', CHARGE], ['10:23', LIDL], ['10:24', CHARGE]]))
+
+      expect(operations.map((operation) => operation.counterparty)).toEqual(['LIDL SIERAKOWSKIEGO WARSZAWA', 'CLOUDFLARE SAN FRANCISCO'])
+    })
+
+    it('keeps both charges when the second one took money too', () => {
+      const second = CHARGE.replace('12902,08', '12893,88')
+
+      const { operations } = parseMbankNotification(notification([['10:22', CHARGE], ['10:24', second]]))
+
+      expect(operations).toHaveLength(2)
+    })
+
+    it('keeps both when something else on the card came between them', () => {
+      const other = 'mBank: Autoryzacja karty 5575***9678: GITHUB SAN FRANCISCO. Kwota: 4,00 USD. Dostepne: 12898,08 USD.'
+
+      const { operations } = parseMbankNotification(notification([['10:22', CHARGE], ['10:23', other], ['10:24', CHARGE]]))
+
+      expect(operations).toHaveLength(3)
+    })
+
+    it('keeps two transfers alike to the letter', () => {
+      const { operations } = parseMbankNotification(notification([['13:13', TRANSFER], ['13:13', TRANSFER]]))
+
+      expect(operations).toHaveLength(2)
+    })
+  })
+
   it('drops sign-ins and declined payments without listing them as unreadable', () => {
     const { operations, unreadable } = parseMbankNotification(
       notification([

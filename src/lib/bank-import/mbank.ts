@@ -9,6 +9,10 @@ const OUTGOING_TRANSFER = new RegExp(
   String.raw`^mBank: Przelew wych\. z rach\. (\d+) na rach\. \S+ kwota ${AMOUNT} dla (.*?); (.*); Dost\. ${AMOUNT}$`
 )
 
+const INCOMING_TRANSFER = new RegExp(
+  String.raw`^mBank: Przelew przych\. z rach\. \S+ na rach\. (\d+) kwota ${AMOUNT} od (.*?); (.*); Dost\. ${AMOUNT}$`
+)
+
 const CARD_AUTHORISATION = new RegExp(
   String.raw`^mBank: Autoryzacja karty \d{4}\*{3}(\d{4}): (.*)\. Kwota: ${AMOUNT}\. Dostepne: ${AMOUNT}\.$`
 )
@@ -46,7 +50,31 @@ function text(node: Element | null | undefined): string {
   return (node?.textContent ?? '').replace(/\s+/g, ' ').trim()
 }
 
-function readRow(description: string): Reading | null {
+/** The name the bank has for the person, so their own money arriving reads as theirs. */
+function clientName(document: Document): string {
+  const table = [...document.querySelectorAll('table')].find((candidate) =>
+    [...candidate.querySelectorAll('th')].some((header) => text(header) === 'Dane klienta')
+  )
+  return text(table?.querySelector('tr:nth-child(2) > td:nth-child(2)')).toUpperCase()
+}
+
+function readRow(description: string, client: string): Reading | null {
+  const incoming = description.match(INCOMING_TRANSFER)
+  if (incoming) {
+    const [, account, amount, currency, counterparty, title, balance] = incoming
+    const sender = counterparty.trim()
+    return {
+      account: `mbank:${account}`,
+      direction: 'income',
+      amount: parseAmount(amount),
+      currency,
+      counterparty: sender,
+      title: title.trim(),
+      balanceAfter: parseAmount(balance),
+      suggestTransfer: sender !== '' && client.startsWith(sender.toUpperCase()),
+    }
+  }
+
   const transfer = description.match(OUTGOING_TRANSFER)
   if (transfer) {
     const [, account, amount, currency, counterparty, title, balance] = transfer
@@ -81,12 +109,28 @@ function readRow(description: string): Reading | null {
 }
 
 /**
+ * A retried card payment: the same charge again, yet the money available
+ * did not drop, so the bank had already let the earlier hold go without
+ * saying so.
+ */
+function repeats(earlier: BankOperation | undefined, later: BankOperation): boolean {
+  return (
+    earlier !== undefined &&
+    CARD_AUTHORISATION.test(earlier.description) &&
+    earlier.counterparty === later.counterparty &&
+    earlier.amount === later.amount &&
+    earlier.balanceAfter === later.balanceAfter
+  )
+}
+
+/**
  * Reads mBank's daily "Powiadomienie e-mail" attachment: one table row per
  * event, a time and a one-line description in the bank's SMS wording.
  */
 export function parseMbankNotification(html: string): ParsedBankDocument {
   const document = new DOMParser().parseFromString(html, 'text/html')
   const dateKey = text(document.querySelector('h1')).match(/\d{4}-\d{2}-\d{2}/)?.[0]
+  const client = clientName(document)
 
   const table = [...document.querySelectorAll('table')].find((candidate) =>
     [...candidate.querySelectorAll(':scope > tbody > tr > th, :scope > tr > th')].some((header) =>
@@ -106,7 +150,7 @@ export function parseMbankNotification(html: string): ParsedBankDocument {
     const description = text(cells[1])
     if (NOT_OPERATIONS.some((pattern) => pattern.test(description))) continue
 
-    const reading = readRow(description)
+    const reading = readRow(description, client)
     if (!dateKey || !/^\d{2}:\d{2}$/.test(time) || !reading) {
       unreadable.push(`${time} ${description}`.trim())
       continue
@@ -116,14 +160,21 @@ export function parseMbankNotification(html: string): ParsedBankDocument {
     const occurrence = (seen.get(identity) ?? 0) + 1
     seen.set(identity, occurrence)
 
-    operations.push({
+    const operation: BankOperation = {
       externalId: `mbank:${hashParts([dateKey, time, description, occurrence])}`,
       bank: 'mbank',
       date: zonedToIso(dateKey, time, TIME_ZONE),
       description,
       linkedExternalIds: [],
       ...reading,
-    })
+    }
+
+    const released = operations.findLastIndex((earlier) => earlier.account === operation.account && earlier.currency === operation.currency)
+    if (CARD_AUTHORISATION.test(description) && repeats(operations[released], operation)) {
+      const [earlier] = operations.splice(released, 1)
+      operation.linkedExternalIds = [...earlier.linkedExternalIds, earlier.externalId]
+    }
+    operations.push(operation)
   }
 
   return { operations, unreadable }
