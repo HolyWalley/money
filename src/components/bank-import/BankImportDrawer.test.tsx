@@ -256,8 +256,26 @@ describe('BankImportDrawer', () => {
         action: 'import',
         walletId: 'w1',
         categoryId: 'c3',
-        transfer: { toWalletId: 'w2', toCurrency: 'EUR', toAmount: 27.5 },
+        transfer: { walletId: 'w2', currency: 'EUR', amount: 27.5 },
       }),
+    ], documents)
+  })
+
+  it('lets an incoming operation be a transfer from another wallet', async () => {
+    review.mockReturnValue([{ operation: { ...item().operation, direction: 'income' } }])
+    const user = userEvent.setup()
+
+    await open()
+    await user.click(screen.getByRole('checkbox', { name: 'Transfer from my wallet' }))
+
+    expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('c3')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Wallet' }), 'w1')
+    await user.selectOptions(screen.getByRole('combobox', { name: 'From wallet' }), 'w2')
+    await user.type(screen.getByRole('spinbutton', { name: 'Sent amount' }), '27.5')
+    await user.click(screen.getByRole('button', { name: 'Save 1' }))
+
+    expect(save).toHaveBeenCalledWith([
+      expect.objectContaining({ walletId: 'w1', categoryId: 'c3', transfer: { walletId: 'w2', currency: 'EUR', amount: 27.5 } }),
     ], documents)
   })
 

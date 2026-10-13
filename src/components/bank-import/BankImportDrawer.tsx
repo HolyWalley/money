@@ -51,10 +51,11 @@ interface Choice {
   logged: boolean
   walletId?: string
   categoryId?: string
-  /** Logged as a transfer into another of the person's wallets rather than an expense. */
+  /** Logged as a transfer with another of the person's wallets rather than an expense or income. */
   transfer: boolean
-  toWalletId?: string
-  toAmount?: number
+  /** That other wallet: where the money went, or where it came from. */
+  otherWalletId?: string
+  otherAmount?: number
 }
 
 /** The category a transfer starts with: the default one, else the first. */
@@ -102,8 +103,8 @@ function BankImportBody({ request, onClose }: { request: Promise<BankFetchOutcom
           walletId: item.walletId,
           transfer: item.operation.suggestTransfer,
           categoryId: item.operation.suggestTransfer ? defaultTransferCategory(categories) : undefined,
-          toWalletId: item.toWalletId,
-          toAmount: item.operation.received?.amount,
+          otherWalletId: item.toWalletId,
+          otherAmount: item.operation.received?.amount,
         },
       ])
     )
@@ -366,11 +367,11 @@ function InboxAddressPanel({ initialAddress, initialForwarder }: { initialAddres
 
 /** What a transfer row has settled on, or null while something is still missing. */
 function transferOf(choice: Choice, currency: string, wallets: Wallet[]): BankImportTransfer | null {
-  const toWallet = wallets.find((wallet) => wallet._id === choice.toWalletId)
-  if (!toWallet || toWallet._id === choice.walletId) return null
-  if (toWallet.currency === currency) return { toWalletId: toWallet._id, toCurrency: toWallet.currency }
-  if (!choice.toAmount || choice.toAmount <= 0) return null
-  return { toWalletId: toWallet._id, toCurrency: toWallet.currency, toAmount: choice.toAmount }
+  const other = wallets.find((wallet) => wallet._id === choice.otherWalletId)
+  if (!other || other._id === choice.walletId) return null
+  if (other.currency === currency) return { walletId: other._id, currency: other.currency }
+  if (!choice.otherAmount || choice.otherAmount <= 0) return null
+  return { walletId: other._id, currency: other.currency, amount: choice.otherAmount }
 }
 
 interface BankImportRowProps {
@@ -387,7 +388,8 @@ interface BankImportRowProps {
 
 function BankImportRow({ item, choice, wallets, categories, matched, disabled, onChange, onWalletChange, onTransferChange }: BankImportRowProps) {
   const { operation } = item
-  const sign = operation.direction === 'expense' ? '−' : '+'
+  const outgoing = operation.direction === 'expense'
+  const sign = outgoing ? '−' : '+'
 
   // Base UI renders the raw value in the trigger unless it can map it to a label.
   const walletItems = wallets
@@ -397,11 +399,13 @@ function BankImportRow({ item, choice, wallets, categories, matched, disabled, o
   const categoryItems = categories
     .filter((category) => category.type === categoryType)
     .map((category) => ({ value: category._id, label: category.name }))
-  const toWalletItems = wallets
+  const otherWalletItems = wallets
     .filter((wallet) => wallet._id !== choice.walletId)
     .map((wallet) => ({ value: wallet._id, label: formatWalletName(wallet) }))
-  const toWallet = wallets.find((wallet) => wallet._id === choice.toWalletId)
-  const needsReceivedAmount = choice.transfer && toWallet !== undefined && toWallet.currency !== operation.currency
+  const otherWallet = wallets.find((wallet) => wallet._id === choice.otherWalletId)
+  const needsOtherAmount = choice.transfer && otherWallet !== undefined && otherWallet.currency !== operation.currency
+  const otherWalletLabel = outgoing ? 'To wallet' : 'From wallet'
+  const otherAmountLabel = outgoing ? 'Received' : 'Sent'
 
   return (
     <li className="space-y-2 rounded-lg border p-3">
@@ -444,16 +448,16 @@ function BankImportRow({ item, choice, wallets, categories, matched, disabled, o
 
           {choice.transfer && (
             <Select
-              items={toWalletItems}
-              value={choice.toWalletId ?? null}
-              onValueChange={(value) => onChange({ toWalletId: value ?? undefined })}
+              items={otherWalletItems}
+              value={choice.otherWalletId ?? null}
+              onValueChange={(value) => onChange({ otherWalletId: value ?? undefined })}
               disabled={disabled}
             >
-              <SelectTrigger className="w-full min-w-0" aria-label="To wallet">
-                <SelectValue className="min-w-0 truncate" placeholder="To wallet" />
+              <SelectTrigger className="w-full min-w-0" aria-label={otherWalletLabel}>
+                <SelectValue className="min-w-0 truncate" placeholder={otherWalletLabel} />
               </SelectTrigger>
               <SelectContent>
-                {toWalletItems.map((wallet) => (
+                {otherWalletItems.map((wallet) => (
                   <SelectItem key={wallet.value} value={wallet.value}>
                     {wallet.label}
                   </SelectItem>
@@ -482,21 +486,21 @@ function BankImportRow({ item, choice, wallets, categories, matched, disabled, o
         </div>
       )}
 
-      {!choice.logged && needsReceivedAmount && (
+      {!choice.logged && needsOtherAmount && (
         <label className="flex items-center gap-2 text-xs">
-          <span className="shrink-0">Received</span>
+          <span className="shrink-0">{otherAmountLabel}</span>
           <Input
             type="number"
             inputMode="decimal"
             min="0"
             step="0.01"
-            aria-label="Received amount"
-            value={choice.toAmount ?? ''}
-            onChange={(event) => onChange({ toAmount: event.target.value === '' ? undefined : Number(event.target.value) })}
+            aria-label={`${otherAmountLabel} amount`}
+            value={choice.otherAmount ?? ''}
+            onChange={(event) => onChange({ otherAmount: event.target.value === '' ? undefined : Number(event.target.value) })}
             disabled={disabled}
             className="h-8"
           />
-          <span className="shrink-0 text-muted-foreground">{toWallet?.currency}</span>
+          <span className="shrink-0 text-muted-foreground">{otherWallet?.currency}</span>
         </label>
       )}
 
@@ -507,7 +511,7 @@ function BankImportRow({ item, choice, wallets, categories, matched, disabled, o
             onCheckedChange={(checked) => onTransferChange(checked === true)}
             disabled={disabled}
           />
-          Transfer to my wallet
+          {outgoing ? 'Transfer to my wallet' : 'Transfer from my wallet'}
         </label>
       )}
 

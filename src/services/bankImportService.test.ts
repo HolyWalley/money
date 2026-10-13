@@ -214,9 +214,6 @@ describe('bankImportService', () => {
         note: 'ANNA NOWAK; CZYNSZ',
         categoryId: 'c1',
         walletId: 'w2',
-        toWalletId: undefined,
-        toCurrency: undefined,
-        toAmount: undefined,
         date: '2026-10-04T11:13:00.000Z',
         externalId: 'mbank:1',
       })
@@ -231,7 +228,7 @@ describe('bankImportService', () => {
           action: 'import',
           walletId: 'w1',
           categoryId: 'transfer-misc',
-          transfer: { toWalletId: 'w2', toCurrency: 'EUR', toAmount: 27.5 },
+          transfer: { walletId: 'w2', currency: 'EUR', amount: 27.5 },
         },
       ])
 
@@ -247,6 +244,39 @@ describe('bankImportService', () => {
       )
     })
 
+    it('records an incoming transfer as leaving the other wallet', async () => {
+      const incoming = item({ operation: { ...item().operation, direction: 'income', amount: 8000.21, currency: 'EUR' } })
+
+      await bankImportService.save([
+        { item: incoming, action: 'import', walletId: 'w1', categoryId: 'transfer-misc', transfer: { walletId: 'w2', currency: 'EUR' } },
+      ])
+
+      expect(transactionService.createTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          transactionType: 'transfer',
+          amount: 8000.21,
+          currency: 'EUR',
+          walletId: 'w2',
+          toWalletId: 'w1',
+          toCurrency: 'EUR',
+          toAmount: undefined,
+        })
+      )
+      expect(setBankAccountWallet).toHaveBeenCalledWith('mbank:12345678/EUR', 'w1')
+    })
+
+    it('records what left the other wallet when it counts in another currency', async () => {
+      const incoming = item({ operation: { ...item().operation, direction: 'income', amount: 100, currency: 'EUR' } })
+
+      await bankImportService.save([
+        { item: incoming, action: 'import', walletId: 'w1', categoryId: 'transfer-misc', transfer: { walletId: 'w2', currency: 'PLN', amount: 430 } },
+      ])
+
+      expect(transactionService.createTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({ amount: 430, currency: 'PLN', walletId: 'w2', toWalletId: 'w1', toCurrency: 'EUR', toAmount: 100 })
+      )
+    })
+
     it('remembers both wallets of an exchange and settles its folded side', async () => {
       const exchange = item({
         operation: {
@@ -259,7 +289,7 @@ describe('bankImportService', () => {
       })
 
       await bankImportService.save([
-        { item: exchange, action: 'import', walletId: 'w1', categoryId: 'c3', transfer: { toWalletId: 'w2', toCurrency: 'PLN', toAmount: 1300 } },
+        { item: exchange, action: 'import', walletId: 'w1', categoryId: 'c3', transfer: { walletId: 'w2', currency: 'PLN', amount: 1300 } },
       ])
 
       expect(setBankAccountWallet).toHaveBeenCalledWith('pko:31..0034/EUR', 'w1')

@@ -16,11 +16,15 @@ import type { Wallet } from '../../shared/schemas/wallet.schema'
 
 const NOTE_MAX_LENGTH = 200
 
+/**
+ * The person's other wallet on the far side of a transfer: where an outgoing
+ * operation went, or where an incoming one came from.
+ */
 export interface BankImportTransfer {
-  toWalletId: string
-  toCurrency: Currency
-  /** What the other wallet received, when it counts in another currency. */
-  toAmount?: number
+  walletId: string
+  currency: Currency
+  /** What the other wallet received or sent, when it counts in another currency. */
+  amount?: number
 }
 
 export type BankImportDecision =
@@ -158,22 +162,48 @@ class BankImportService {
         continue
       }
 
-      await transactionService.createTransaction({
-        transactionType: decision.transfer ? 'transfer' : operation.direction,
-        amount: operation.amount,
-        currency: operation.currency as Currency,
+      const common = {
         note: [operation.counterparty, operation.title].filter(Boolean).join('; ').slice(0, NOTE_MAX_LENGTH),
         categoryId: decision.categoryId,
-        walletId: decision.walletId,
-        toWalletId: decision.transfer?.toWalletId,
-        toCurrency: decision.transfer?.toCurrency,
-        toAmount: decision.transfer?.toAmount,
         date: operation.date,
         externalId: operation.externalId,
-      })
+      }
+      const { transfer } = decision
+      if (!transfer) {
+        await transactionService.createTransaction({
+          ...common,
+          transactionType: operation.direction,
+          amount: operation.amount,
+          currency: operation.currency as Currency,
+          walletId: decision.walletId,
+        })
+      } else if (operation.direction === 'expense') {
+        await transactionService.createTransaction({
+          ...common,
+          transactionType: 'transfer',
+          amount: operation.amount,
+          currency: operation.currency as Currency,
+          walletId: decision.walletId,
+          toWalletId: transfer.walletId,
+          toCurrency: transfer.currency,
+          toAmount: transfer.amount,
+        })
+      } else {
+        // The bank saw the arriving side; the transfer is recorded from where it left.
+        await transactionService.createTransaction({
+          ...common,
+          transactionType: 'transfer',
+          amount: transfer.amount ?? operation.amount,
+          currency: transfer.currency,
+          walletId: transfer.walletId,
+          toWalletId: decision.walletId,
+          toCurrency: operation.currency as Currency,
+          toAmount: transfer.amount === undefined ? undefined : operation.amount,
+        })
+      }
       setBankAccountWallet(accountWalletKey(operation), decision.walletId)
-      if (operation.received && decision.transfer) {
-        setBankAccountWallet(accountWalletKey(operation.received), decision.transfer.toWalletId)
+      if (operation.received && transfer) {
+        setBankAccountWallet(accountWalletKey(operation.received), transfer.walletId)
       }
       summary.imported += 1
     }
