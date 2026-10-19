@@ -1,4 +1,5 @@
 import type { BankId } from '../../../shared/bank-notifications'
+import type { Broker } from '../../../shared/schemas/broker-account.schema'
 
 export interface BankOperation {
   /** Stable across re-reads of the same notification. */
@@ -17,6 +18,8 @@ export interface BankOperation {
   balanceAfter?: number
   /** The counterparty is one of the person's own accounts elsewhere, so a transfer is the likely truth. */
   suggestTransfer: boolean
+  /** The counterparty is the person's own account at this broker. */
+  broker?: Broker
   /** Shared by the two sides of one currency exchange, so they can be read as one transfer. */
   exchangeId?: string
   /** What the other side of a merged exchange delivered. */

@@ -4,6 +4,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReviewItem } from '@/lib/bank-import/match'
 import type { BankFetchOutcome } from '@/services/bankImportService'
+import type { BrokerAccount } from '../../../shared/schemas/broker-account.schema'
 import type { Category } from '../../../shared/schemas/category.schema'
 import type { Transaction } from '../../../shared/schemas/transaction.schema'
 import type { Wallet } from '../../../shared/schemas/wallet.schema'
@@ -17,10 +18,12 @@ const categories = [
   { _id: 'c2', name: 'Salary', type: 'income' },
   { _id: 'c3', name: 'Misc', type: 'transfer', isDefault: true },
 ] as Category[]
+const brokerAccounts = [{ _id: 'b1', broker: 'degiro', cashWalletId: 'w2' }] as BrokerAccount[]
 const transactions = [{ _id: 't1', date: '2026-10-04T09:00:00.000Z' }] as Transaction[]
 
 vi.mock('@/hooks/useLiveWallets', () => ({ useLiveWallets: () => wallets }))
 vi.mock('@/hooks/useLiveCategories', () => ({ useLiveCategories: () => categories }))
+vi.mock('@/hooks/useLiveBrokerAccounts', () => ({ useLiveBrokerAccounts: () => brokerAccounts }))
 vi.mock('@/hooks/useLiveTransactions', () => ({ transactionsStore: () => transactions }))
 // Base UI's listbox does not open under jsdom, so the dropdown is a native
 // select here, named by the trigger's label.
@@ -277,6 +280,14 @@ describe('BankImportDrawer', () => {
     expect(save).toHaveBeenCalledWith([
       expect.objectContaining({ walletId: 'w1', categoryId: 'c3', transfer: { walletId: 'w2', currency: 'EUR', amount: 27.5 } }),
     ], documents)
+  })
+
+  it('reviews with the broker accounts, so a broker transfer can find its cash wallet', async () => {
+    review.mockReturnValue([])
+
+    await open()
+
+    expect(review).toHaveBeenCalledWith(fetched.parsed, transactions, wallets, brokerAccounts)
   })
 
   it('prefills a merged exchange with its destination wallet and received amount', async () => {

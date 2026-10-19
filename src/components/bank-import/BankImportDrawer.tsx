@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { PopupBoundary } from '@/components/PopupBoundary'
+import { useLiveBrokerAccounts } from '@/hooks/useLiveBrokerAccounts'
 import { useLiveCategories } from '@/hooks/useLiveCategories'
 import { transactionsStore } from '@/hooks/useLiveTransactions'
 import { useLiveWallets } from '@/hooks/useLiveWallets'
@@ -89,10 +90,11 @@ function BankImportBody({ request, onClose }: { request: Promise<BankFetchOutcom
   const transactions = transactionsStore()
   const wallets = useLiveWallets()
   const categories = useLiveCategories()
+  const brokerAccounts = useLiveBrokerAccounts()
 
   // Reviewed once per fetch: rows must not reshuffle under the person editing them.
   const [items] = useState<ReviewItem[]>(() =>
-    outcome.ok ? bankImportService.review(outcome.parsed, transactions, wallets) : []
+    outcome.ok ? bankImportService.review(outcome.parsed, transactions, wallets, brokerAccounts) : []
   )
   const [choices, setChoices] = useState<Record<string, Choice>>(() =>
     Object.fromEntries(

@@ -113,6 +113,25 @@ describe('parseMbankNotification', () => {
     expect(operations[0].suggestTransfer).toBe(true)
   })
 
+  it('reads a transfer that comes without the balance, and suggests a transfer to a broker', () => {
+    const row = 'mBank: Przelew wych. z rach. 23285113 na rach. NL24...696052 kwota 10000,00 EUR dla STICHTING DEGIRO; HOLYWALLEY;'
+
+    const { operations, unreadable } = parseMbankNotification(notification([['10:05', row]]))
+
+    expect(unreadable).toEqual([])
+    expect(operations[0]).toMatchObject({
+      account: 'mbank:23285113',
+      direction: 'expense',
+      amount: 10000,
+      currency: 'EUR',
+      counterparty: 'STICHTING DEGIRO',
+      title: 'HOLYWALLEY',
+      balanceAfter: undefined,
+      suggestTransfer: true,
+      broker: 'degiro',
+    })
+  })
+
   describe('an incoming transfer', () => {
     const INCOMING = 'mBank: Przelew przych. z rach. LT08...030725 na rach. 23285113 kwota 8000,21 EUR od Jan Kowalski; Sent from Re...; Dost. 8000,21 EUR'
 

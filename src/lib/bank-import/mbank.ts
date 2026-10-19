@@ -1,12 +1,13 @@
 import { hashParts } from '../import/types'
 import type { BankOperation, ParsedBankDocument } from './types'
+import type { Broker } from '../../../shared/schemas/broker-account.schema'
 
 const TIME_ZONE = 'Europe/Warsaw'
 
 const AMOUNT = String.raw`(-?\d[\d\s]*,\d{2})\s([A-Z]{3})`
 
 const OUTGOING_TRANSFER = new RegExp(
-  String.raw`^mBank: Przelew wych\. z rach\. (\d+) na rach\. \S+ kwota ${AMOUNT} dla (.*?); (.*); Dost\. ${AMOUNT}$`
+  String.raw`^mBank: Przelew wych\. z rach\. (\d+) na rach\. \S+ kwota ${AMOUNT} dla (.*?); (.*?);?(?: Dost\. ${AMOUNT})?$`
 )
 
 const INCOMING_TRANSFER = new RegExp(
@@ -19,6 +20,9 @@ const CARD_AUTHORISATION = new RegExp(
 
 /** Rows that move no money: sign-ins and declined card payments. */
 const NOT_OPERATIONS = [/^mBank: Potwierdzenie poprawnego logowania/, /^mBank: Odmowa autoryzacji/]
+
+/** Transfers that fund the person's own account at a broker. */
+const BROKER_COUNTERPARTIES: Array<[RegExp, Broker]> = [[/\bDEGIRO\b/i, 'degiro']]
 
 /** Card payments that are really top-ups of the person's other accounts. */
 const OWN_ACCOUNT_MERCHANTS = /^REVOLUT\b/i
@@ -78,6 +82,7 @@ function readRow(description: string, client: string): Reading | null {
   const transfer = description.match(OUTGOING_TRANSFER)
   if (transfer) {
     const [, account, amount, currency, counterparty, title, balance] = transfer
+    const broker = BROKER_COUNTERPARTIES.find(([pattern]) => pattern.test(counterparty))?.[1]
     return {
       account: `mbank:${account}`,
       direction: 'expense',
@@ -85,8 +90,10 @@ function readRow(description: string, client: string): Reading | null {
       currency,
       counterparty: counterparty.trim(),
       title: title.trim(),
-      balanceAfter: parseAmount(balance),
-      suggestTransfer: false,
+      // mBank leaves the balance off some transfers, such as SEPA ones abroad.
+      balanceAfter: balance === undefined ? undefined : parseAmount(balance),
+      suggestTransfer: broker !== undefined,
+      ...(broker && { broker }),
     }
   }
 

@@ -30,6 +30,7 @@ import { parseBankDocuments } from '../lib/bank-import'
 import type { ReviewItem } from '../lib/bank-import/match'
 import { bankImportService } from './bankImportService'
 import { transactionService } from './transactionService'
+import type { BrokerAccount } from '../../shared/schemas/broker-account.schema'
 import type { Wallet } from '../../shared/schemas/wallet.schema'
 import type { Transaction } from '../../shared/schemas/transaction.schema'
 
@@ -198,6 +199,19 @@ describe('bankImportService', () => {
       const [reviewed] = bankImportService.review(parsed, [], [{ _id: 'w1' } as Wallet])
 
       expect(reviewed.walletId).toBe('w1')
+    })
+
+    it('sends a transfer to a broker into that broker account\'s cash wallet', () => {
+      const parsed = { operations: [{ ...item().operation, broker: 'degiro' as const }], unreadable: [] }
+      const accounts = [
+        { _id: 'b1', broker: 'revolut', cashWalletId: 'w1' },
+        { _id: 'b2', broker: 'degiro' },
+        { _id: 'b3', broker: 'degiro', cashWalletId: 'w2' },
+      ] as BrokerAccount[]
+
+      const [reviewed] = bankImportService.review(parsed, [], [{ _id: 'w1' }, { _id: 'w2' }] as Wallet[], accounts)
+
+      expect(reviewed.toWalletId).toBe('w2')
     })
   })
 

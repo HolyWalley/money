@@ -78,6 +78,18 @@ describe('reviewOperations', () => {
     expect(item.toWalletId).toBe('w2')
   })
 
+  it('prefills the cash wallet of the broker account a transfer funds', () => {
+    const [item] = reviewOperations([operation({ broker: 'degiro' })], context({ brokerWallets: { degiro: 'w2' } }))
+
+    expect(item.toWalletId).toBe('w2')
+  })
+
+  it('leaves the broker cash wallet out once it is gone', () => {
+    const [item] = reviewOperations([operation({ broker: 'degiro' })], context({ brokerWallets: { degiro: 'gone' } }))
+
+    expect(item.toWalletId).toBeUndefined()
+  })
+
   it('pairs an operation with a hand-entered transaction of the same amount and day', () => {
     const [item] = reviewOperations([operation()], context({ transactions: [transaction()] }))
 

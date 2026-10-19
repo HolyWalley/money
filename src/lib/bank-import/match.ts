@@ -1,6 +1,7 @@
 import { differenceInCalendarDays } from 'date-fns'
 import type { Transaction } from '../../../shared/schemas/transaction.schema'
 import { accountWalletKey, type BankOperation } from './types'
+import type { Broker } from '../../../shared/schemas/broker-account.schema'
 
 /** How many calendar days a hand-entered date may sit from the bank's and still be the same payment. */
 export const MATCH_WINDOW_DAYS = 1
@@ -9,7 +10,7 @@ export interface ReviewItem {
   operation: BankOperation
   /** The wallet this bank account was imported into before, if it still exists. */
   walletId?: string
-  /** The wallet the other side of an exchange was imported into before. */
+  /** The other wallet of a transfer: where an exchange's other side went before, or a broker account's cash wallet. */
   toWalletId?: string
   /** A hand-entered transaction that looks like this operation. */
   matchedTransactionId?: string
@@ -20,6 +21,8 @@ export interface ReviewContext {
   accountWallets: Record<string, string>
   dismissed: string[]
   walletIds: string[]
+  /** The wallet holding each broker account's cash. */
+  brokerWallets?: Partial<Record<Broker, string>>
 }
 
 /** The wallet, amount and currency `transaction` moved in `direction`, or null if it moved nothing that way. */
@@ -57,6 +60,7 @@ export function reviewOperations(operations: BankOperation[], context: ReviewCon
     const mapped = context.accountWallets[key]
     return mapped && walletIds.has(mapped) ? mapped : undefined
   }
+  const existing = (walletId: string | undefined) => (walletId && walletIds.has(walletId) ? walletId : undefined)
   const candidates = context.transactions.filter((transaction) => !transaction.externalId)
   const claimed = new Set<string>()
   const items: ReviewItem[] = []
@@ -65,7 +69,9 @@ export function reviewOperations(operations: BankOperation[], context: ReviewCon
     if (known.has(operation.externalId)) continue
 
     const walletId = rememberedWallet(accountWalletKey(operation))
-    const toWalletId = operation.received ? rememberedWallet(accountWalletKey(operation.received)) : undefined
+    const toWalletId = operation.received
+      ? rememberedWallet(accountWalletKey(operation.received))
+      : operation.broker && existing(context.brokerWallets?.[operation.broker])
     const at = new Date(operation.date)
 
     let best: { id: string; distance: number } | null = null

@@ -10,6 +10,7 @@ import {
 } from '../lib/crdts'
 import { transactionService } from './transactionService'
 import type { BankNotificationDocument, InboxNotice } from '../../shared/bank-notifications'
+import type { Broker, BrokerAccount } from '../../shared/schemas/broker-account.schema'
 import type { Transaction } from '../../shared/schemas/transaction.schema'
 import type { Currency } from '../../shared/schemas/user_settings.schema'
 import type { Wallet } from '../../shared/schemas/wallet.schema'
@@ -132,12 +133,22 @@ class BankImportService {
     }
   }
 
-  review(parsed: ParsedBankDocument, transactions: Transaction[], wallets: Wallet[]): ReviewItem[] {
+  review(
+    parsed: ParsedBankDocument,
+    transactions: Transaction[],
+    wallets: Wallet[],
+    brokerAccounts: BrokerAccount[] = []
+  ): ReviewItem[] {
+    const brokerWallets: Partial<Record<Broker, string>> = {}
+    for (const account of brokerAccounts) {
+      if (account.cashWalletId) brokerWallets[account.broker] ??= account.cashWalletId
+    }
     return reviewOperations(parsed.operations, {
       transactions,
       accountWallets: getBankAccountWallets(),
       dismissed: getDismissedBankOperations(),
       walletIds: wallets.map((wallet) => wallet._id),
+      brokerWallets,
     })
   }
 
