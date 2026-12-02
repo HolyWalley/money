@@ -3,6 +3,13 @@ export type BrokerId = 'degiro' | 'revolut'
 /**
  * What a source row does to the account.
  *
+ * 'exchange' is the broker converting the user's cash from one currency into
+ * another, usually to settle a trade priced in the second one. Both legs are
+ * rows: the one in the cash wallet's currency moves its balance, the other is
+ * kept on the account in its own currency. It is imported by default because
+ * nothing else in the app records it, and leaving it out puts the wallet over
+ * by everything that was ever converted away.
+ *
  * 'internal' is broker plumbing that shuffles money between the user's own
  * sub-accounts - DeGiro's cash sweep to the flatex bank account, Revolut's
  * migration between its trading entities. It is parsed and returned rather
@@ -14,7 +21,7 @@ export type BrokerId = 'degiro' | 'revolut'
  * transfers in their own ledger, so importing them double-counts.
  */
 export type ParsedRowKind =
-  | 'buy' | 'sell' | 'dividend' | 'fee' | 'interest'
+  | 'buy' | 'sell' | 'dividend' | 'fee' | 'interest' | 'exchange'
   | 'deposit' | 'withdrawal' | 'internal' | 'unknown'
 
 export interface ParsedRow {
@@ -25,6 +32,11 @@ export interface ParsedRow {
   instrumentName?: string
   quantity?: number
   price?: number
+  /**
+   * The rate an exchange row was converted at, where the statement gives one.
+   * DeGiro writes it on the leg that receives the new currency only.
+   */
+  rate?: number
   /**
    * What the statement itself called this row: DeGiro's description column,
    * Revolut's type.

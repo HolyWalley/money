@@ -15,6 +15,7 @@ const COLUMN = {
   product: 3,
   isin: 4,
   description: 5,
+  fx: 6,
   changeCurrency: 7,
   changeAmount: 8,
   balanceCurrency: 9,
@@ -64,6 +65,15 @@ const INTERNAL_PREFIXES = ['transfer to your cash account at', 'transfer from yo
 const INTERNAL_CONTAINS = 'cash sweep transfer'
 
 const FEE_HINTS = ['oplata', 'exchange connection fee']
+
+/**
+ * A currency conversion: 'FX Withdrawal' (or 'FX Debit' in the English
+ * export) takes the old currency out and 'FX Credit' puts the new one in, the
+ * two sharing a minute, an order id and the rate in the FX column. The ISIN
+ * column names the holding the conversion was made for, but the rows move
+ * cash and nothing else, so no instrument is attached to them.
+ */
+const EXCHANGE_PREFIX = 'fx '
 const DEPOSIT_DESCRIPTIONS = ['depozyt', 'deposit']
 const INTEREST_HINT = 'interest'
 
@@ -300,6 +310,10 @@ function security(isinField: string, productField: string): { isin?: string, ins
   return { isin: isin || undefined, instrumentName: productField || undefined }
 }
 
+function isExchange(description: string): boolean {
+  return description.startsWith(EXCHANGE_PREFIX)
+}
+
 function isInternal(description: string): boolean {
   return description.includes(INTERNAL_CONTAINS) || INTERNAL_PREFIXES.some((prefix) => description.startsWith(prefix))
 }
@@ -425,6 +439,11 @@ function parseRow(record: CsvRecord, seen: Map<string, number>): ParsedRow {
   // can never be read as a holding.
   if (isInternal(normalised)) {
     return { ...base, kind: 'internal' }
+  }
+
+  if (isExchange(normalised)) {
+    const rate = parseDecimal(field(COLUMN.fx))
+    return { ...base, kind: 'exchange', rate: rate ?? undefined }
   }
 
   const tail = TRADE_TAIL.exec(description)

@@ -110,6 +110,10 @@ const ACCOUNT: BrokerAccount = {
   updatedAt: '2025-01-01T00:00:00.000Z',
 }
 
+const DEGIRO_HEADER = 'Date,Time,Value date,Product,ISIN,Description,FX,Change,,Balance,,Order Id'
+const PLN_FX_CREDIT = '24-11-2026,13:56,24-11-2026,BETA ETF OBLIGACJI 6M PORTFELOWY FIZ,PLBETWT00010,FX Credit,"4,4572",PLN,"89075,16",PLN,"0,00",f6891be2-4467-45ce-aa74-8751b08ea426'
+const PLN_FX_WITHDRAWAL = '24-11-2026,13:56,24-11-2026,BETA ETF OBLIGACJI 6M PORTFELOWY FIZ,PLBETWT00010,FX Withdrawal,,EUR,"-19984,56",EUR,"14398,42",f6891be2-4467-45ce-aa74-8751b08ea426'
+
 function renderDrawer() {
   return render(<ImportStatementDrawer accounts={[ACCOUNT]} open onOpenChange={vi.fn()} />)
 }
@@ -346,6 +350,27 @@ describe('confirming the import', () => {
       .map(row => row.note)
     expect(notes).toContain('Promocja rabat')
     expect(notes.every(note => Boolean(note))).toBe(true)
+  })
+
+  // Stored as an adjustment, which on its own says nothing about the rate the
+  // money changed hands at.
+  it('stores a currency exchange as an adjustment with no holding, noting the rate', async () => {
+    renderDrawer()
+    const user = userEvent.setup()
+    await user.upload(
+      screen.getByLabelText('Statement CSV file'),
+      csvFile('Account.csv', [DEGIRO_HEADER, PLN_FX_CREDIT, PLN_FX_WITHDRAWAL, ''].join('\n'))
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Import 2 rows' }))
+    await waitFor(() => expect(mocks.importTrades).toHaveBeenCalledTimes(1))
+
+    const rows = importedRows()
+    expect(rows.map(row => row.kind)).toEqual(['adjustment', 'adjustment'])
+    expect(rows.map(row => row.instrumentId)).toEqual([undefined, undefined])
+    expect(rows.map(row => row.note)).toEqual(['FX Credit at 4.4572', 'FX Withdrawal'])
+    expect(rows.map(row => `${row.amount} ${row.currency}`)).toEqual(['89075.16 PLN', '-19984.56 EUR'])
+    expect(mocks.findOrCreateInstrument).not.toHaveBeenCalled()
   })
 
   it('resolves one instrument per holding and never the broker cash account', async () => {

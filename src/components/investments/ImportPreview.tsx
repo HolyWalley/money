@@ -12,7 +12,7 @@ import type { Trade } from '../../../shared/schemas/trade.schema'
 
 /** Order the groups are shown in: holdings first, then cash, then what needs a decision. */
 const GROUP_ORDER: readonly ParsedRowKind[] = [
-  'buy', 'sell', 'dividend', 'interest', 'fee', 'deposit', 'withdrawal', 'unknown', 'internal',
+  'buy', 'sell', 'dividend', 'interest', 'fee', 'exchange', 'deposit', 'withdrawal', 'unknown', 'internal',
 ]
 
 /**
@@ -31,7 +31,7 @@ const IMPORTABLE_KINDS: readonly ParsedRowKind[] = GROUP_ORDER.filter((kind) => 
  * so importing them counts it twice. Unrecognised rows are left out because
  * nobody has decided what they are yet.
  */
-export const DEFAULT_SELECTED_KINDS: readonly ParsedRowKind[] = ['buy', 'sell', 'dividend', 'interest', 'fee']
+export const DEFAULT_SELECTED_KINDS: readonly ParsedRowKind[] = ['buy', 'sell', 'dividend', 'interest', 'fee', 'exchange']
 
 const KIND_COPY: Record<ParsedRowKind, { title: string; blurb?: string }> = {
   buy: { title: 'Buys' },
@@ -39,6 +39,10 @@ const KIND_COPY: Record<ParsedRowKind, { title: string; blurb?: string }> = {
   dividend: { title: 'Dividends' },
   interest: { title: 'Interest' },
   fee: { title: 'Fees' },
+  exchange: {
+    title: 'Currency exchanges',
+    blurb: 'The broker converting your cash to settle a trade in another currency. Both legs are listed: the one in your cash wallet\'s currency moves its balance, the other stays on the account in its own currency.',
+  },
   deposit: {
     title: 'Deposits',
     blurb: 'Money moving into the broker. Left out because you already record it as a transfer in your own ledger, and importing it would count the same money twice.',

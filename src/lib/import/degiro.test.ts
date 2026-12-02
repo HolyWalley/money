@@ -47,6 +47,17 @@ function trade(verb: string, quantity: string, price: string, cash: string): str
 
 const degiro = parseDegiro(fixture(DEGIRO_FIXTURE))
 
+/**
+ * One order on a PLN-listed ETF funded from EUR, as the real statement writes
+ * it: the conversion's two legs, then the commission, then the fill - all four
+ * sharing the order id, and only the fill settling in PLN.
+ */
+const PLN_ORDER_ID = 'f6891be2-4467-45ce-aa74-8751b08ea426'
+const PLN_FX_CREDIT = `24-11-2026,13:56,24-11-2026,BETA ETF OBLIGACJI 6M PORTFELOWY FIZ,PLBETWT00010,FX Credit,"4,4572",PLN,"89075,16",PLN,"0,00",${PLN_ORDER_ID}`
+const PLN_FX_WITHDRAWAL = `24-11-2026,13:56,24-11-2026,BETA ETF OBLIGACJI 6M PORTFELOWY FIZ,PLBETWT00010,FX Withdrawal,,EUR,"-19984,56",EUR,"14398,42",${PLN_ORDER_ID}`
+const PLN_ORDER_FEE = `24-11-2026,13:56,24-11-2026,BETA ETF OBLIGACJI 6M PORTFELOWY FIZ,PLBETWT00010,DEGIRO Opłata Transakcyjna i/lub opłata stron trzecich,,EUR,"-3,00",EUR,"34382,98",${PLN_ORDER_ID}`
+const PLN_ORDER_BUY = `24-11-2026,13:56,24-11-2026,BETA ETF OBLIGACJI 6M PORTFELOWY FIZ,PLBETWT00010,"Kupno 603 Beta ETF Obligacji 6M Portfelowy FIZ (Acc) (PLN)@147,72 PLN (PLBETWT00010)",,PLN,"-89075,16",PLN,"-89075,16",${PLN_ORDER_ID}`
+
 function countByKind(rows: ParsedRow[]): Partial<Record<ParsedRowKind, number>> {
   const counts: Partial<Record<ParsedRowKind, number>> = {}
   for (const row of rows) counts[row.kind] = (counts[row.kind] ?? 0) + 1
@@ -376,6 +387,61 @@ describe('fees', () => {
       expect(fee.isin).toBeUndefined()
       expect(fee.amount).toBe(-2.5)
     }
+  })
+})
+
+describe('currency exchanges', () => {
+  it('classifies both legs of a conversion, each in its own currency', () => {
+    const [credit, withdrawal] = statement(PLN_FX_CREDIT, PLN_FX_WITHDRAWAL)
+
+    expect(credit.kind).toBe('exchange')
+    expect(credit.currency).toBe('PLN')
+    expect(credit.amount).toBeCloseTo(89075.16, 2)
+
+    expect(withdrawal.kind).toBe('exchange')
+    expect(withdrawal.currency).toBe('EUR')
+    expect(withdrawal.amount).toBeCloseTo(-19984.56, 2)
+
+    expect(credit.warnings).toEqual([])
+    expect(withdrawal.warnings).toEqual([])
+  })
+
+  it('reads the rate off the leg that carries it', () => {
+    const [credit, withdrawal] = statement(PLN_FX_CREDIT, PLN_FX_WITHDRAWAL)
+
+    expect(credit.rate).toBeCloseTo(4.4572, 4)
+    expect(withdrawal.rate).toBeUndefined()
+  })
+
+  it('attaches no holding, though the statement names the one the money was converted for', () => {
+    for (const row of statement(PLN_FX_CREDIT, PLN_FX_WITHDRAWAL)) {
+      expect(row.isin).toBeUndefined()
+      expect(row.instrumentName).toBeUndefined()
+      expect(row.orderId).toBe(PLN_ORDER_ID)
+    }
+  })
+
+  it('reads the English export, where the outgoing leg is an FX Debit', () => {
+    const [debit] = statement(
+      '09-11-2026,17:44,09-11-2026,ADR ON KASPI.KZ AO,US48581R2058,FX Debit,,EUR,"-242.97",EUR,"36193.52",05740e27-9e03-4ca7-a9dd-9ab6ac5ee67a'
+    )
+
+    expect(debit.kind).toBe('exchange')
+    expect(debit.amount).toBeCloseTo(-242.97, 2)
+    expect(debit.rate).toBeUndefined()
+  })
+
+  it('leaves the trade the conversion paid for to be read as the trade it is', () => {
+    const rows = statement(PLN_FX_CREDIT, PLN_FX_WITHDRAWAL, PLN_ORDER_FEE, PLN_ORDER_BUY)
+
+    expect(countByKind(rows)).toEqual({ exchange: 2, fee: 1, buy: 1 })
+    expect(rows[3].isin).toBe('PLBETWT00010')
+  })
+
+  it('gives each leg its own identity, though they share a minute and an order', () => {
+    const [credit, withdrawal] = statement(PLN_FX_CREDIT, PLN_FX_WITHDRAWAL)
+
+    expect(credit.externalId).not.toBe(withdrawal.externalId)
   })
 })
 

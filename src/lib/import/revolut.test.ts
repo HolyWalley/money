@@ -36,7 +36,7 @@ function statement(...rows: string[]): string {
 
 function countByKind(rows: ParsedRow[]): ExpectedRowCounts {
   const counts: ExpectedRowCounts = {
-    buy: 0, sell: 0, dividend: 0, fee: 0, interest: 0,
+    buy: 0, sell: 0, dividend: 0, fee: 0, interest: 0, exchange: 0,
     deposit: 0, withdrawal: 0, internal: 0, unknown: 0,
   }
   for (const row of rows) {

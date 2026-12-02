@@ -72,6 +72,12 @@ function makeStatement(overrides: Partial<ParsedStatement> = {}): ParsedStatemen
   }
 }
 
+/** 200.00 EUR converted into 891.44 PLN, as DeGiro writes it: one leg per currency. */
+const EXCHANGE_LEGS: ParsedRow[] = [
+  makeRow({ kind: 'exchange', amount: 891.44, currency: 'PLN', externalId: 'fx-credit', rate: 4.4572, raw: 'FX Credit' }),
+  makeRow({ kind: 'exchange', amount: -200, currency: 'EUR', externalId: 'fx-withdrawal', raw: 'FX Withdrawal' }),
+]
+
 const RECORDED_EVERY_DEPOSIT: CashWalletSummary = { name: 'Broker cash', currency: 'EUR', initialBalance: 0, balance: 2000 }
 const RECORDED_NO_DEPOSIT: CashWalletSummary = { name: 'Broker cash', currency: 'EUR', initialBalance: 0, balance: 0 }
 
@@ -129,6 +135,16 @@ describe('ImportPreview defaults', () => {
     render(<Harness />)
 
     expect(screen.getByRole('checkbox', { name: 'Unrecognised rows' })).not.toBeChecked()
+  })
+
+  // Nothing else in the ledger records the broker converting cash, and leaving
+  // the EUR leg out puts the wallet over by everything ever converted away.
+  it('ticks currency exchanges and totals each leg in its own currency', () => {
+    render(<Harness statement={makeStatement({ rows: [...makeStatement().rows, ...EXCHANGE_LEGS] })} />)
+
+    expect(screen.getByRole('checkbox', { name: 'Currency exchanges' })).toBeChecked()
+    expect(screen.getByText('-200.00 EUR · +891.44 PLN')).toBeInTheDocument()
+    expect(screen.getByText('5 to import')).toBeInTheDocument()
   })
 
   it('counts and totals each group', () => {

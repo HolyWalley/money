@@ -64,6 +64,13 @@ function noteFor(row: ParsedRow): string | undefined {
     case 'fee':
     case 'interest':
       return row.description?.slice(0, NOTE_LENGTH)
+    // Stored as an adjustment, which says nothing about the rate the money
+    // changed hands at - and that is the one figure a currency exchange is about.
+    case 'exchange':
+      return [row.description, row.rate !== undefined ? `at ${row.rate}` : undefined]
+        .filter(Boolean)
+        .join(' ')
+        .slice(0, NOTE_LENGTH) || undefined
     default:
       return undefined
   }

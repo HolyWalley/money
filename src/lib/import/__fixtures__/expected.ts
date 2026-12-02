@@ -46,6 +46,7 @@ export const expectedDegiroRowCounts: ExpectedRowCounts = {
   // 12 per-order commissions plus 3 annual exchange connection fees.
   fee: 15,
   interest: 19,
+  exchange: 0,
   deposit: 9,
   withdrawal: 0,
   // 24 'Degiro Cash Sweep Transfer' rows paired with 24 'Transfer to/from your
@@ -125,6 +126,7 @@ export const expectedRevolutRowCounts: ExpectedRowCounts = {
   dividend: 14,
   fee: 0,
   interest: 0,
+  exchange: 0,
   deposit: 3,
   withdrawal: 0,
   // The migration from Revolut Trading Ltd to Revolut Securities Europe UAB:
