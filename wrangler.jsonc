@@ -25,6 +25,14 @@
 			"preview_id": "071add1338294fecb2dcd543a7be60d8"
 		}
 	],
+	// Cloudflare's own rate limiting: counted at the edge, so a scan costs no
+	// KV writes. The period can only be 10 or 60 seconds.
+	"ratelimits": [
+		{ "name": "SIGNIN_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } },
+		{ "name": "SIGNUP_RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 2, "period": 60 } },
+		{ "name": "REFRESH_RATE_LIMITER", "namespace_id": "1003", "simple": { "limit": 20, "period": 60 } },
+		{ "name": "API_RATE_LIMITER", "namespace_id": "1004", "simple": { "limit": 60, "period": 60 } }
+	],
 	"durable_objects": {
 		"bindings": [
 			{

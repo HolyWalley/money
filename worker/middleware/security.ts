@@ -1,19 +1,18 @@
 import type { CloudflareEnv, UserInfo } from '../types/cloudflare'
-import { SecurityUtils } from '../utils/security'
+import { SecurityUtils, type RateLimitConfig } from '../utils/security'
 import { ResponseUtils } from '../utils/response'
 import type { IRequest } from 'itty-router'
 
 export interface AuthenticatedRequest extends IRequest {
   user?: UserInfo
-  rateLimitHeaders?: Record<string, string>
 }
 
-// Rate limiting configurations by endpoint
-export const RATE_LIMITS = {
-  '/api/v1/signin': { windowMs: 15 * 60 * 1000, maxRequests: 50 }, // 5 attempts per 15 minutes
-  '/api/v1/signup': { windowMs: 60 * 60 * 1000, maxRequests: 3 }, // 3 signups per hour
-  '/api/v1/refresh': { windowMs: 5 * 60 * 1000, maxRequests: 100 }, // 10 refreshes per 5 minutes
-  'default': { windowMs: 60 * 1000, maxRequests: 60 } // 60 requests per minute for other endpoints
+// Which limiter counts each endpoint; the limits themselves are in wrangler.jsonc.
+export const RATE_LIMITS: Record<string, RateLimitConfig> = {
+  '/api/v1/signin': { binding: 'SIGNIN_RATE_LIMITER', periodSeconds: 60 },
+  '/api/v1/signup': { binding: 'SIGNUP_RATE_LIMITER', periodSeconds: 60 },
+  '/api/v1/refresh': { binding: 'REFRESH_RATE_LIMITER', periodSeconds: 60 },
+  default: { binding: 'API_RATE_LIMITER', periodSeconds: 60 },
 }
 
 // Security middleware - runs on all routes
@@ -42,29 +41,17 @@ export const withSecurity = async (request: AuthenticatedRequest, env: Cloudflar
   }
 
   // Apply rate limiting
-  const rateLimitConfig = RATE_LIMITS[pathname as keyof typeof RATE_LIMITS] || RATE_LIMITS.default
+  const rateLimitConfig = RATE_LIMITS[pathname] ?? RATE_LIMITS.default
   const rateLimitResult = await SecurityUtils.checkRateLimit(request as unknown as Request, env, rateLimitConfig)
 
   if (!rateLimitResult.allowed) {
-    SecurityUtils.logSecurityEvent('rate_limit_exceeded', {
-      pathname,
-      resetTime: rateLimitResult.resetTime
-    }, request as unknown as Request)
+    SecurityUtils.logSecurityEvent('rate_limit_exceeded', { pathname }, request as unknown as Request)
 
+    // The limiter does not say when its window ends, so a whole period is the safe wait.
     const response = ResponseUtils.error('Too many requests', 429, undefined, {
-      'Retry-After': String(Math.max(1, Math.ceil((rateLimitResult.resetTime - Date.now()) / 1000))),
-      'X-RateLimit-Limit': String(rateLimitConfig.maxRequests),
-      'X-RateLimit-Remaining': '0',
-      'X-RateLimit-Reset': String(rateLimitResult.resetTime)
+      'Retry-After': String(rateLimitConfig.periodSeconds),
     })
 
     return SecurityUtils.addSecurityHeaders(response)
-  }
-
-  // Store rate limit headers for later use
-  request.rateLimitHeaders = {
-    'X-RateLimit-Limit': String(rateLimitConfig.maxRequests),
-    'X-RateLimit-Remaining': String(rateLimitResult.remainingRequests),
-    'X-RateLimit-Reset': String(rateLimitResult.resetTime)
   }
 }

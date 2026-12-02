@@ -2,41 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Mock the SecurityUtils class for testing
 class SecurityUtils {
-  static async checkRateLimit(
-    request: Request,
-    _env: unknown,
-    config: { windowMs: number; maxRequests: number }
-  ) {
-    // Mock rate limiting implementation
-    const key = this.getClientIP(request)
-    const now = Date.now()
-    const windowStart = Math.floor(now / config.windowMs) * config.windowMs
-    
-    // Simulate KV storage behavior
-    const mockRequests = (global as unknown as { __rateLimitMock?: Record<string, number> }).__rateLimitMock?.[key] || 0
-    
-    if (mockRequests >= config.maxRequests) {
-      return {
-        allowed: false,
-        remainingRequests: 0,
-        resetTime: windowStart + config.windowMs
-      }
-    }
-    
-    // Increment mock counter
-    const globalObj = global as unknown as { __rateLimitMock?: Record<string, number> }
-    if (!globalObj.__rateLimitMock) {
-      globalObj.__rateLimitMock = {}
-    }
-    globalObj.__rateLimitMock[key] = mockRequests + 1
-    
-    return {
-      allowed: true,
-      remainingRequests: config.maxRequests - mockRequests - 1,
-      resetTime: windowStart + config.windowMs
-    }
-  }
-
   static async generateCSRFToken(userId: string): Promise<string> {
     const tokenData = {
       userId,
@@ -171,40 +136,6 @@ class SecurityUtils {
 describe('SecurityUtils', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    // Clear rate limit mock
-    delete (global as unknown as { __rateLimitMock?: Record<string, number> }).__rateLimitMock
-  })
-
-  describe('rate limiting', () => {
-    it('should allow requests within rate limit', async () => {
-      const request = new Request('https://example.com/api/test', {
-        headers: { 'CF-Connecting-IP': '192.168.1.1' }
-      })
-      
-      const config = { windowMs: 60000, maxRequests: 5 }
-      const result = await SecurityUtils.checkRateLimit(request, {}, config)
-      
-      expect(result.allowed).toBe(true)
-      expect(result.remainingRequests).toBe(4)
-    })
-
-    it('should block requests exceeding rate limit', async () => {
-      const request = new Request('https://example.com/api/test', {
-        headers: { 'CF-Connecting-IP': '192.168.1.1' }
-      })
-      
-      const config = { windowMs: 60000, maxRequests: 2 }
-      
-      // Make requests up to the limit
-      await SecurityUtils.checkRateLimit(request, {}, config)
-      await SecurityUtils.checkRateLimit(request, {}, config)
-      
-      // This should be blocked
-      const result = await SecurityUtils.checkRateLimit(request, {}, config)
-      
-      expect(result.allowed).toBe(false)
-      expect(result.remainingRequests).toBe(0)
-    })
   })
 
   describe('CSRF protection', () => {

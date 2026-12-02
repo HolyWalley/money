@@ -12,6 +12,10 @@ export interface UserInfo {
 
 export interface CloudflareEnv {
   MONEY_USER_AUTH: KVNamespace
+  SIGNIN_RATE_LIMITER?: RateLimit
+  SIGNUP_RATE_LIMITER?: RateLimit
+  REFRESH_RATE_LIMITER?: RateLimit
+  API_RATE_LIMITER?: RateLimit
   JWT_ACCESS_SECRET: string
   JWT_REFRESH_SECRET: string
   JWT_ACCESS_EXPIRES_IN: string

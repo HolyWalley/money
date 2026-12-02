@@ -1,9 +1,12 @@
 import type { CloudflareEnv } from '../types/cloudflare'
 
+/** The `ratelimits` bindings in wrangler.jsonc. */
+export type RateLimiterBinding = 'SIGNIN_RATE_LIMITER' | 'SIGNUP_RATE_LIMITER' | 'REFRESH_RATE_LIMITER' | 'API_RATE_LIMITER'
+
 export interface RateLimitConfig {
-  windowMs: number // Time window in milliseconds
-  maxRequests: number // Maximum requests per window
-  keyGenerator?: (request: Request) => string // Custom key generator
+  binding: RateLimiterBinding
+  /** The binding's period in seconds, as configured; Cloudflare does not report it back. */
+  periodSeconds: number
 }
 
 export interface SecurityHeaders {
@@ -15,57 +18,23 @@ export interface SecurityHeaders {
 }
 
 export class SecurityUtils {
-  // Rate limiting using KV store
-  static async checkRateLimit(
-    request: Request,
-    env: CloudflareEnv,
-    config: RateLimitConfig
-  ): Promise<{ allowed: boolean; remainingRequests: number; resetTime: number }> {
-    const key = config.keyGenerator ? 
-      config.keyGenerator(request) : 
-      this.getClientIP(request)
-    
-    const rateLimitKey = `ratelimit:${key}`
-    const now = Date.now()
-    const windowStart = Math.floor(now / config.windowMs) * config.windowMs
-    const windowKey = `${rateLimitKey}:${windowStart}`
-    
+  /**
+   * Counts the request against the caller's IP with Cloudflare's rate limiter.
+   * Fails open: a missing binding or a failed check never locks anyone out.
+   */
+  static async checkRateLimit(request: Request, env: CloudflareEnv, config: RateLimitConfig): Promise<{ allowed: boolean }> {
+    const limiter = env[config.binding]
+    if (!limiter) return { allowed: true }
+
     try {
-      // Get current request count for this window
-      const currentCount = await env.MONEY_USER_AUTH.get(windowKey)
-      const requests = currentCount ? parseInt(currentCount, 10) : 0
-      
-      if (requests >= config.maxRequests) {
-        return {
-          allowed: false,
-          remainingRequests: 0,
-          resetTime: windowStart + config.windowMs
-        }
-      }
-      
-      // Increment request count
-      await env.MONEY_USER_AUTH.put(
-        windowKey, 
-        String(requests + 1),
-        { expirationTtl: Math.ceil(config.windowMs / 1000) + 60 } // Extra 60s buffer
-      )
-      
-      return {
-        allowed: true,
-        remainingRequests: config.maxRequests - requests - 1,
-        resetTime: windowStart + config.windowMs
-      }
+      const { success } = await limiter.limit({ key: this.getClientIP(request) })
+      return { allowed: success }
     } catch (error) {
       console.error('Rate limit check failed:', error)
-      // Fail open - allow request if rate limiting fails
-      return {
-        allowed: true,
-        remainingRequests: config.maxRequests - 1,
-        resetTime: windowStart + config.windowMs
-      }
+      return { allowed: true }
     }
   }
-  
+
   // Generate CSRF token
   static async generateCSRFToken(
     userId: string,
