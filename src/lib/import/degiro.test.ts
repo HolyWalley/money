@@ -388,6 +388,35 @@ describe('fees', () => {
       expect(fee.amount).toBe(-2.5)
     }
   })
+
+  // DeGiro bills the commission in the account's currency whatever the trade
+  // settled in. A position keeps one currency, so a 3,00 EUR fee on a PLN
+  // holding could only ever be set aside as "1 row left out"; charged to the
+  // account instead, it still leaves the cash wallet and nothing is left out.
+  it('charges a fee billed in another currency than its trade to the account, not the holding', () => {
+    const [fee, buy] = statement(PLN_ORDER_FEE, PLN_ORDER_BUY)
+
+    expect(fee.kind).toBe('fee')
+    expect(fee.amount).toBe(-3)
+    expect(fee.currency).toBe('EUR')
+    expect(fee.isin).toBeUndefined()
+    expect(fee.instrumentName).toBeUndefined()
+    expect(fee.orderId).toBe(PLN_ORDER_ID)
+
+    expect(buy.kind).toBe('buy')
+    expect(buy.isin).toBe('PLBETWT00010')
+    expect(buy.currency).toBe('PLN')
+    expect(buy.quantity).toBe(603)
+  })
+
+  it('keeps a fee on its holding when nothing in the file says the trade settled elsewhere', () => {
+    // An export filtered by date can carry the fee without the fill it belongs
+    // to; with no trade to disagree with, the ISIN it names stands.
+    const [fee] = statement(PLN_ORDER_FEE)
+
+    expect(fee.isin).toBe('PLBETWT00010')
+    expect(fee.instrumentName).toBe('BETA ETF OBLIGACJI 6M PORTFELOWY FIZ')
+  })
 })
 
 describe('currency exchanges', () => {

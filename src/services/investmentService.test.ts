@@ -201,7 +201,7 @@ describe('importTrades', () => {
   it('stores every row of a first import', async () => {
     const summary = await investmentService.importTrades('acc-1', JANUARY_STATEMENT)
 
-    expect(summary).toEqual({ inserted: 3, alreadyImported: 0, duplicateWithinFile: 0, relabelled: 0, invalid: [] })
+    expect(summary).toEqual({ inserted: 3, alreadyImported: 0, duplicateWithinFile: 0, relabelled: 0, detached: 0, invalid: [] })
     expect(yTrades.size).toBe(3)
   })
 
@@ -210,7 +210,7 @@ describe('importTrades', () => {
 
     const summary = await investmentService.importTrades('acc-1', FEBRUARY_STATEMENT)
 
-    expect(summary).toEqual({ inserted: 2, alreadyImported: 3, duplicateWithinFile: 0, relabelled: 0, invalid: [] })
+    expect(summary).toEqual({ inserted: 2, alreadyImported: 3, duplicateWithinFile: 0, relabelled: 0, detached: 0, invalid: [] })
     expect(yTrades.size).toBe(5)
   })
 
@@ -220,7 +220,7 @@ describe('importTrades', () => {
 
     const summary = await investmentService.importTrades('acc-1', JANUARY_STATEMENT)
 
-    expect(summary).toEqual({ inserted: 0, alreadyImported: 3, duplicateWithinFile: 0, relabelled: 0, invalid: [] })
+    expect(summary).toEqual({ inserted: 0, alreadyImported: 3, duplicateWithinFile: 0, relabelled: 0, detached: 0, invalid: [] })
     expect([...yTrades.keys()].sort()).toEqual(before)
   })
 
@@ -254,12 +254,38 @@ describe('importTrades', () => {
     expect([...yTrades.values()][0].get('note')).toBe('Mine')
   })
 
+  // The parser learned to charge a commission billed in another currency than
+  // its trade to the account; a row stored under the old reading would stay on
+  // its holding as "1 row left out" for good, since a re-import skips what it
+  // already has.
+  it('moves an already-imported row off its holding when the statement now charges it to the account', async () => {
+    const onHolding = { ...buyRow('2026-01-05T09:00:00.000Z', 1, -3), kind: 'fee' as const, quantity: 0, price: undefined }
+    await investmentService.importTrades('acc-1', [onHolding])
+
+    const summary = await investmentService.importTrades('acc-1', [{ ...onHolding, instrumentId: undefined }])
+
+    expect(summary.detached).toBe(1)
+    expect(summary.alreadyImported).toBe(1)
+    expect(summary.inserted).toBe(0)
+    expect([...yTrades.values()][0].has('instrumentId')).toBe(false)
+  })
+
+  it('leaves a holding row where it is when the statement still names the holding', async () => {
+    const onHolding = buyRow('2026-01-05T09:00:00.000Z', 3, -540.3)
+    await investmentService.importTrades('acc-1', [onHolding])
+
+    const summary = await investmentService.importTrades('acc-1', [onHolding])
+
+    expect(summary.detached).toBe(0)
+    expect([...yTrades.values()][0].get('instrumentId')).toBe('inst-1')
+  })
+
   it('skips a row repeated inside a single statement', async () => {
     const repeated = buyRow('2026-01-05T09:00:00.000Z', 3, -540.3)
 
     const summary = await investmentService.importTrades('acc-1', [repeated, repeated])
 
-    expect(summary).toEqual({ inserted: 1, alreadyImported: 0, duplicateWithinFile: 1, relabelled: 0, invalid: [] })
+    expect(summary).toEqual({ inserted: 1, alreadyImported: 0, duplicateWithinFile: 1, relabelled: 0, detached: 0, invalid: [] })
     expect(yTrades.size).toBe(1)
   })
 
@@ -271,7 +297,7 @@ describe('importTrades', () => {
 
     const summary = await investmentService.importTrades('acc-2', JANUARY_STATEMENT)
 
-    expect(summary).toEqual({ inserted: 3, alreadyImported: 0, duplicateWithinFile: 0, relabelled: 0, invalid: [] })
+    expect(summary).toEqual({ inserted: 3, alreadyImported: 0, duplicateWithinFile: 0, relabelled: 0, detached: 0, invalid: [] })
     expect(yTrades.size).toBe(6)
 
     await waitFor(async () => (await db.trades.count()) === 6, 'trades never reached Dexie')
@@ -288,7 +314,7 @@ describe('importTrades', () => {
 
     const summary = await investmentService.importTrades('acc-1', [...JANUARY_STATEMENT, repeated, repeated])
 
-    expect(summary).toEqual({ inserted: 1, alreadyImported: 3, duplicateWithinFile: 1, relabelled: 0, invalid: [] })
+    expect(summary).toEqual({ inserted: 1, alreadyImported: 3, duplicateWithinFile: 1, relabelled: 0, detached: 0, invalid: [] })
     expect(yTrades.size).toBe(4)
   })
 

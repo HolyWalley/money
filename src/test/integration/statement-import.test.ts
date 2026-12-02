@@ -176,6 +176,7 @@ describe('a parsed statement stored and read back', () => {
       alreadyImported: rows.length,
       duplicateWithinFile: 0,
       relabelled: 0,
+      detached: 0,
       invalid: [],
     })
     expect(await db.trades.where('accountId').equals(accountId).count()).toBe(rows.length)

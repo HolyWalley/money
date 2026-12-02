@@ -46,6 +46,16 @@ export interface ImportTradesSummary {
    * but one the user has since written on is theirs.
    */
   relabelled: number
+  /**
+   * Rows already imported that the statement now charges to the account
+   * rather than to a holding.
+   *
+   * The parser learned to read a commission billed in another currency than
+   * the trade it belongs to as an account cost, and the rows stored under the
+   * old reading would otherwise sit on their holding as "1 row left out" for
+   * as long as the account exists: a re-import skips what it already has.
+   */
+  detached: number
   /** Rows that could not be read. The rest of the statement is imported anyway. */
   invalid: ImportTradeIssue[]
 }
@@ -264,6 +274,7 @@ class InvestmentService {
       const seenInFile = new Set<string>()
       const newTrades: Array<Omit<Trade, '_id' | 'createdAt' | 'updatedAt'>> = []
       const relabel = new Map<string, string>()
+      const detach = new Set<string>()
       const invalid: ImportTradeIssue[] = []
       let alreadyImported = 0
       let duplicateWithinFile = 0
@@ -289,6 +300,7 @@ class InvestmentService {
         if (existing) {
           alreadyImported++
           if (parsed.data.note && !existing.note) relabel.set(existing.id, parsed.data.note)
+          if (existing.instrumentId && !parsed.data.instrumentId) detach.add(existing.id)
           return
         }
         if (seenInFile.has(externalId)) {
@@ -304,12 +316,16 @@ class InvestmentService {
       for (const [id, note] of relabel) {
         updateTrade(id, { note })
       }
+      for (const id of detach) {
+        updateTrade(id, { instrumentId: undefined })
+      }
 
       return {
         inserted: newTrades.length,
         alreadyImported,
         duplicateWithinFile,
         relabelled: relabel.size,
+        detached: detach.size,
         invalid
       }
     } catch (error) {
@@ -361,14 +377,19 @@ class InvestmentService {
    * than the mirror: a second import started before the mirror caught up with
    * the first would re-insert every row.
    */
-  private storedByExternalId(accountId: string): Map<string, { id: string; note?: string }> {
-    const stored = new Map<string, { id: string; note?: string }>()
+  private storedByExternalId(accountId: string): Map<string, { id: string; note?: string; instrumentId?: string }> {
+    const stored = new Map<string, { id: string; note?: string; instrumentId?: string }>()
     for (const [id, entry] of yTrades.entries()) {
       if (entry.get('accountId') !== accountId) continue
       const externalId = entry.get('externalId')
       if (typeof externalId !== 'string') continue
       const note = entry.get('note')
-      stored.set(externalId, { id, note: typeof note === 'string' ? note : undefined })
+      const instrumentId = entry.get('instrumentId')
+      stored.set(externalId, {
+        id,
+        note: typeof note === 'string' ? note : undefined,
+        instrumentId: typeof instrumentId === 'string' ? instrumentId : undefined
+      })
     }
     return stored
   }

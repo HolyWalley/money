@@ -486,6 +486,32 @@ function parseRow(record: CsvRecord, seen: Map<string, number>): ParsedRow {
   return { ...base, kind: 'unknown' }
 }
 
+/**
+ * A commission is billed in the account's currency whatever the trade settled
+ * in, and it arrives carrying the holding's ISIN. A 3,00 EUR fee on a PLN
+ * holding cannot be added to that holding's figures - the position keeps one
+ * currency, and would have to set the row aside - so it is charged to the
+ * account instead, the way a fee with no holding already is. The order id is
+ * what says which trade it belongs to, and the trade's currency what says the
+ * two disagree.
+ */
+function detachForeignFees(rows: ParsedRow[]): void {
+  const tradeCurrencies = new Map<string, string>()
+  for (const row of rows) {
+    if ((row.kind === 'buy' || row.kind === 'sell') && row.orderId && !tradeCurrencies.has(row.orderId)) {
+      tradeCurrencies.set(row.orderId, row.currency)
+    }
+  }
+
+  for (const row of rows) {
+    if (row.kind !== 'fee' || !row.orderId || !row.isin) continue
+    const settled = tradeCurrencies.get(row.orderId)
+    if (settled === undefined || settled === row.currency) continue
+    delete row.isin
+    delete row.instrumentName
+  }
+}
+
 export function parseDegiro(text: string): ParsedStatement {
   const records = parseCsv(stripBom(text))
   const warnings: string[] = []
@@ -523,6 +549,8 @@ export function parseDegiro(text: string): ParsedStatement {
     if (statedBalances.some((stated) => stated.currency === balanceCurrency)) continue
     statedBalances.push({ currency: balanceCurrency, amount: balance })
   }
+
+  detachForeignFees(rows)
 
   return { broker: 'degiro', rows, currencies, warnings, statedBalances }
 }

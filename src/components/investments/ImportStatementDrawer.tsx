@@ -500,6 +500,13 @@ export function ImportStatementDrawer({
                       note="already imported, and now carrying the words the statement gave them"
                     />
                   )}
+                  {summary.detached > 0 && (
+                    <SummaryLine
+                      label="Moved off a holding"
+                      value={summary.detached}
+                      note="already imported; now charged to the account rather than a holding"
+                    />
+                  )}
                   <SummaryLine
                     label="Could not be read"
                     value={summary.invalid.length}

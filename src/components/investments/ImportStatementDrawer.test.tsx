@@ -57,6 +57,7 @@ const emptySummary: ImportTradesSummary = {
   alreadyImported: 0,
   duplicateWithinFile: 0,
   relabelled: 0,
+  detached: 0,
   invalid: [],
 }
 
@@ -394,6 +395,7 @@ describe('confirming the import', () => {
       alreadyImported: 92,
       duplicateWithinFile: 3,
       relabelled: 0,
+      detached: 0,
       invalid: [{ index: 4, reason: 'date: Required' }],
     } satisfies ImportTradesSummary)
 
