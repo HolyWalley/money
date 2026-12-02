@@ -138,15 +138,30 @@ export function instrumentKeyOf(row: Pick<ParsedRow, 'isin' | 'ticker'>): string
   return null
 }
 
+/**
+ * The rows that settle in the instrument's own currency. A fee or a dividend
+ * may be paid in the account's currency instead, and the earliest row of a
+ * statement is as likely to be one of those as a trade.
+ */
+function isTradeRow(row: Pick<ParsedRow, 'kind'>): boolean {
+  return row.kind === 'buy' || row.kind === 'sell'
+}
+
 export function statementInstruments(rows: readonly ParsedRow[]): StatementInstrument[] {
   const byKey = new Map<string, StatementInstrument>()
+  const currencyFromTrade = new Set<string>()
 
   for (const row of rows) {
     const key = instrumentKeyOf(row)
     if (!key) continue
 
     const existing = byKey.get(key)
+    if (existing && isTradeRow(row) && !currencyFromTrade.has(key)) {
+      existing.currency = row.currency
+      currencyFromTrade.add(key)
+    }
     if (!existing) {
+      if (isTradeRow(row)) currencyFromTrade.add(key)
       byKey.set(key, {
         key,
         isin: row.isin,

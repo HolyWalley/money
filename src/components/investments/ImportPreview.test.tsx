@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest'
 import {
   DEFAULT_SELECTED_KINDS,
   ImportPreview,
+  statementInstruments,
   type CashWalletSummary,
   type ExistingTrade,
 } from './ImportPreview'
@@ -199,6 +200,39 @@ describe('ImportPreview defaults', () => {
 
     // The warned buy and the unrecognised row, each dated the same day.
     expect(screen.getAllByText('2025-03-04')).toHaveLength(2)
+  })
+})
+
+describe('statementInstruments', () => {
+  // A commission can be billed in the account's currency and still arrive
+  // first in the file. The instrument is created once, and in the currency the
+  // fee names if nothing says otherwise.
+  it('names a new instrument in the currency its trades settle in, whichever row comes first', () => {
+    const instruments = statementInstruments([
+      makeRow({ kind: 'fee', amount: -3, currency: 'EUR', externalId: 'fee-pln', isin: 'PLBETWT00010', instrumentName: 'Beta ETF' }),
+      makeRow({ kind: 'buy', amount: -89075.16, currency: 'PLN', externalId: 'buy-pln', isin: 'PLBETWT00010', instrumentName: 'Beta ETF', quantity: 603, price: 147.72 }),
+    ])
+
+    expect(instruments).toHaveLength(1)
+    expect(instruments[0].currency).toBe('PLN')
+  })
+
+  it('keeps the first trade\'s currency over a later trade\'s', () => {
+    const instruments = statementInstruments([
+      makeRow({ kind: 'buy', amount: -100, currency: 'PLN', externalId: 'buy-1', isin: 'PLBETWT00010', quantity: 1, price: 100 }),
+      makeRow({ kind: 'sell', amount: 25, currency: 'EUR', externalId: 'sell-1', isin: 'PLBETWT00010', quantity: 1, price: 25 }),
+    ])
+
+    expect(instruments[0].currency).toBe('PLN')
+  })
+
+  it('falls back to the first row that named the instrument when no trade does', () => {
+    const instruments = statementInstruments([
+      makeRow({ kind: 'dividend', amount: 12, currency: 'USD', externalId: 'div-1', isin: 'US0001' }),
+      makeRow({ kind: 'fee', amount: -1, currency: 'EUR', externalId: 'fee-1', isin: 'US0001' }),
+    ])
+
+    expect(instruments[0].currency).toBe('USD')
   })
 })
 
